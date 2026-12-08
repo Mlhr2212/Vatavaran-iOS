@@ -7,6 +7,7 @@
 // calls `completion` on the main thread (same pattern as Services/HTTP.swift).
 
 import CoreLocation
+import MapKit
 
 /// What can go wrong when we ask for the current location.
 nonisolated enum LocationError: Error {
@@ -33,13 +34,19 @@ nonisolated enum LocationError: Error {
 /// places at once.
 nonisolated final class LocationService: NSObject, CLLocationManagerDelegate, @unchecked Sendable {
     private let manager = CLLocationManager()
-    private let geocoder = CLGeocoder()
+    private var geocoder: MKReverseGeocodingRequest?
     private var completion: (@MainActor (Result<Place, LocationError>) -> Void)?
     private var keepAlive: LocationService?   // hold ourselves up during the request
     private var timeout: DispatchWorkItem?
+    private var requestID = UUID()
 
     /// Requests permission if needed, then one location fix, then a friendly name.
     func requestCurrentPlace(completion: @escaping @MainActor (Result<Place, LocationError>) -> Void) {
+        guard self.completion == nil else {
+            Task { @MainActor in completion(.failure(.unavailable)) }
+            return
+        }
+        requestID = UUID()
         self.completion = completion
         self.keepAlive = self
         manager.desiredAccuracy = kCLLocationAccuracyHundredMeters
@@ -89,16 +96,25 @@ nonisolated final class LocationService: NSObject, CLLocationManagerDelegate, @u
 
     /// Turns a raw coordinate into a neighborhood/city name when we can.
     private func reverseGeocode(_ location: CLLocation) {
+        guard completion != nil, geocoder == nil else { return }
         let coordinate = location.coordinate
-        geocoder.reverseGeocodeLocation(location) { [weak self] placemarks, _ in
-            let placemark = placemarks?.first
-            let neighborhood = placemark?.subLocality
-            let city = placemark?.locality
+        let id = requestID
+        guard let geocoder = MKReverseGeocodingRequest(location: location) else {
+            finish(.success(Place(name: "Current location", subtitle: "",
+                                  latitude: coordinate.latitude, longitude: coordinate.longitude)))
+            return
+        }
+        self.geocoder = geocoder
+        geocoder.getMapItems { [weak self] items, _ in
+            guard let self, id == self.requestID else { return }
+            let item = items?.first
+            let neighborhood = item?.name
+            let city = item?.addressRepresentations?.cityName
 
             // Prefer "Mission District, San Francisco"; fall back to just the city,
             // then to a plain label if the lookup gave us nothing.
             let name = neighborhood ?? city ?? "Current location"
-            let subtitle = neighborhood != nil ? (city ?? "") : ""
+            let subtitle = neighborhood != nil && neighborhood != city ? (city ?? "") : ""
 
             let place = Place(
                 name: name,
@@ -106,7 +122,7 @@ nonisolated final class LocationService: NSObject, CLLocationManagerDelegate, @u
                 latitude: coordinate.latitude,
                 longitude: coordinate.longitude
             )
-            self?.finish(.success(place))
+            self.finish(.success(place))
         }
     }
 
@@ -114,9 +130,13 @@ nonisolated final class LocationService: NSObject, CLLocationManagerDelegate, @u
     private func finish(_ result: Result<Place, LocationError>) {
         guard let callback = completion else { return }
         completion = nil
+        requestID = UUID()
         timeout?.cancel()
         timeout = nil
-        geocoder.cancelGeocode()
+        geocoder?.cancel()
+        geocoder = nil
+        manager.stopUpdatingLocation()
+        manager.delegate = nil
         keepAlive = nil
         Task { @MainActor in callback(result) }
     }

@@ -7,7 +7,7 @@
 
 import MapKit
 
-nonisolated enum RestaurantSearchService {
+@MainActor enum RestaurantSearchService {
     /// Nearby places to eat. We search the natural-language term "restaurants" around
     /// the point. (Apple's category filter / points-of-interest request return nothing
     /// in practice, so we rely on the text query, which is reliable.)
@@ -63,27 +63,29 @@ nonisolated enum RestaurantSearchService {
         completion: @escaping @MainActor (Result<[Restaurant], Error>) -> Void
     ) {
         // Capture `search` so it lives until the handler runs.
-        search.start { [search] response, error in
+        search.start { @MainActor [search] response, error in
             _ = search
             if let error {
                 Task { @MainActor in completion(.failure(error)) }
                 return
             }
-            let restaurants = (response?.mapItems ?? []).compactMap(restaurant(from:))
+            let restaurants = (response?.mapItems ?? []).compactMap { restaurant(from: $0) }
             Task { @MainActor in completion(.success(restaurants)) }
         }
     }
 
-    private static func restaurant(from item: MKMapItem) -> Restaurant? {
-        let coordinate = item.placemark.coordinate
-        guard CLLocationCoordinate2DIsValid(coordinate), let name = item.name else { return nil }
+    static func restaurant(from item: MKMapItem) -> Restaurant? {
+        let coordinate = item.location.coordinate
+        guard CLLocationCoordinate2DIsValid(coordinate),
+              let name = item.name?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !name.isEmpty else { return nil }
         return Restaurant(
             id: "\(name)|\(coordinate.latitude)|\(coordinate.longitude)",
             name: name,
             category: label(for: item.pointOfInterestCategory),
             latitude: coordinate.latitude,
             longitude: coordinate.longitude,
-            address: item.placemark.title,
+            address: item.address?.fullAddress,
             phone: item.phoneNumber,
             website: item.url
         )

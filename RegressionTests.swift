@@ -1,4 +1,5 @@
 import Foundation
+import MapKit
 
 @main
 struct RegressionTests {
@@ -48,6 +49,35 @@ struct RegressionTests {
         expect(perfect.total == 100 && perfect.reliability == 1, "Ideal weather and on-time arrivals score 100")
         expect(VibeScore.make(weather: nil, arrivals: []).total == 25, "Missing inputs keep score within bounds")
         expect(TransitArrival.placeholders[0].minutesLate == 0, "On-time arrivals are not late")
+
+        let mapLocation = CLLocation(latitude: 37.7599, longitude: -122.4148)
+        let mapAddress = MKAddress(fullAddress: "123 Test St, San Francisco, CA", shortAddress: "123 Test St")
+        let mapItem = MKMapItem(location: mapLocation, address: mapAddress)
+        mapItem.name = "  Fixture Café  "
+        mapItem.pointOfInterestCategory = .cafe
+        mapItem.phoneNumber = "+1 (415) 555-0100"
+        let mappedPlace = PlaceSearchService.place(from: mapItem)
+        expect(mappedPlace?.name == "Fixture Café" && mappedPlace?.latitude == mapLocation.coordinate.latitude,
+               "Place search maps current MapKit location and name")
+        let mappedRestaurant = RestaurantSearchService.restaurant(from: mapItem)
+        expect(mappedRestaurant?.name == "Fixture Café" && mappedRestaurant?.category == "Café",
+               "Restaurant search maps MapKit name and category")
+        expect(mappedRestaurant?.address == mapAddress?.fullAddress,
+               "Restaurant search uses the current MapKit full address")
+        expect(mappedRestaurant?.longitude == mapLocation.coordinate.longitude && mappedRestaurant?.phone == mapItem.phoneNumber,
+               "Restaurant search preserves coordinates and phone")
+        let unnamedItem = MKMapItem(location: mapLocation, address: nil)
+        unnamedItem.name = "   "
+        expect(PlaceSearchService.place(from: unnamedItem)?.name == "Place",
+               "Blank place names have a fallback label")
+        expect(RestaurantSearchService.restaurant(from: unnamedItem) == nil,
+               "Blank restaurant names are excluded")
+        let emptySearch = await withCheckedContinuation { continuation in
+            PlaceSearchService.search("  \n  ") {
+                continuation.resume(returning: $0)
+            }
+        }
+        expect(emptySearch.isEmpty, "Blank place search returns an empty result on the main actor")
 
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         let formatter = ISO8601DateFormatter()

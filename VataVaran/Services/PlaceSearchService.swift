@@ -8,9 +8,9 @@
 
 import MapKit
 
-nonisolated enum PlaceSearchService {
+@MainActor enum PlaceSearchService {
     /// A box around the nine-county Bay Area, used to bias search results.
-    static let bayAreaRegion = MKCoordinateRegion(
+    nonisolated static let bayAreaRegion = MKCoordinateRegion(
         center: CLLocationCoordinate2D(latitude: 37.8, longitude: -122.2),
         span: MKCoordinateSpan(latitudeDelta: 1.6, longitudeDelta: 1.6)
     )
@@ -35,20 +35,22 @@ nonisolated enum PlaceSearchService {
 
         let search = MKLocalSearch(request: request)
         // Capture `search` so it stays alive until the handler runs.
-        search.start { [search] response, _ in
+        search.start { @MainActor [search] response, _ in
             _ = search
-            let places = (response?.mapItems ?? []).prefix(10).compactMap(Self.place(from:))
+            let places = (response?.mapItems ?? []).prefix(10).compactMap { Self.place(from: $0) }
             Task { @MainActor in completion(places) }
         }
     }
 
     /// Builds a Place from a search result, or nil if it has no usable coordinate.
-    private static func place(from item: MKMapItem) -> Place? {
-        let coordinate = item.placemark.coordinate
+    static func place(from item: MKMapItem) -> Place? {
+        let coordinate = item.location.coordinate
         guard CLLocationCoordinate2DIsValid(coordinate) else { return nil }
 
-        let name = item.name ?? item.placemark.locality ?? "Place"
-        var subtitle = item.placemark.locality ?? ""
+        let name = [item.name, item.addressRepresentations?.cityName]
+            .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .first { !$0.isEmpty } ?? "Place"
+        var subtitle = item.addressRepresentations?.cityName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         if subtitle == name { subtitle = "" }   // don't repeat "San Francisco, San Francisco"
 
         return Place(
