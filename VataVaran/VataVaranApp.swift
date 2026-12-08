@@ -12,6 +12,8 @@ struct VataVaranApp: App {
     var body: some Scene {
         WindowGroup {
             ContentView()
+                // The design is light-only for now. Dark mode is a nice-to-have.
+                .preferredColorScheme(.light)
         }
     }
 }

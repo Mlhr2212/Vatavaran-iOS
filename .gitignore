@@ -1,0 +1,19 @@
+# macOS
+.DS_Store
+
+# Xcode
+build/
+DerivedData/
+*.xcuserstate
+xcuserdata/
+*.moved-aside
+*.hmap
+*.ipa
+
+# Swift Package Manager
+.build/
+.swiftpm/
+
+# Secrets. Never commit real keys. Only Secrets.example.plist is tracked.
+Secrets.plist
+VataVaran/Secrets.plist
