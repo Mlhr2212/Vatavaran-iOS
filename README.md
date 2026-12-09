@@ -9,9 +9,8 @@ CSC 680/780 final project, Fall 2026.
 | Name | GitHub |
 | --- | --- |
 | Malhar Kansara | [@Mlhr2212](https://github.com/Mlhr2212) |
-| Manan (add your last name) | (add your GitHub handle) |
+| Manan Patel    | (Mananp2207) |
 
-> Manan: please add your full name and GitHub handle to the table above and push that change to `main`. This is the Milestone 1 "everyone edits the README" check.
 
 ## What the app does
 
@@ -112,7 +111,7 @@ We used an AI coding assistant as a development tool alongside our own design, d
 ### Contributions
 
 Vatavaran (iOS), CSC 680/780 final project, Fall 2026
-Team: Malhar Kansara and Manan
+Team: Malhar Kansara and Manan Patel
 
 #### Feature ownership (50-50)
 
