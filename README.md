@@ -114,8 +114,6 @@ We used an AI coding assistant as a development tool alongside our own design, d
 Vatavaran (iOS), CSC 680/780 final project, Fall 2026
 Team: Malhar Kansara and Manan
 
-We built the app with help from Devin, an AI coding assistant, which also made many of the commits.
-
 #### Feature ownership (50-50)
 
 We worked on the features together, so we divided them randomly for ownership. The owner of an area reviews it, tests it, fixes bugs, and explains it in the demo. Hours are size estimates, not logged time.
