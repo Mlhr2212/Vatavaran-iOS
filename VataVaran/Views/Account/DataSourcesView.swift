@@ -13,6 +13,8 @@ struct DataSourcesView: View {
 
     private let sources: [Source] = [
         Source(name: "Apple Maps (MapKit)", use: "Maps and restaurant search", license: "© Apple and its data providers"),
+        Source(name: "OpenStreetMap", use: "Restaurant listings, cuisine and hours", license: "© OpenStreetMap contributors (ODbL)"),
+        Source(name: "Supabase", use: "Accounts and community ghost reports", license: "Hosted by Vatavaran"),
         Source(name: "Open-Meteo", use: "Weather and US air quality", license: "CC BY 4.0"),
         Source(name: "511 SF Bay", use: "Muni live arrivals", license: "511 SF Bay Open Data"),
         Source(name: "BART API", use: "Train departures and advisories", license: "BART public API"),

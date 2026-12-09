@@ -59,6 +59,9 @@ struct RestaurantDetailView: View {
             if let address = restaurant.address {
                 infoRow(icon: "mappin.and.ellipse", text: address)
             }
+            if let hours = restaurant.openingHours {
+                infoRow(icon: "clock", text: hours)
+            }
             if let phone = restaurant.phone, let telURL = restaurant.telURL {
                 Button { openURL(telURL) } label: {
                     infoRow(icon: "phone", text: phone, isLink: true)

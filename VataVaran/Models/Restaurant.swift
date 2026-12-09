@@ -16,6 +16,7 @@ struct Restaurant: Identifiable, Equatable, Hashable {
     let address: String?
     let phone: String?
     let website: URL?
+    var openingHours: String? = nil    // OpenStreetMap opening_hours, e.g. "Mo-Su 09:00-22:00"
 
     var coordinate: CLLocationCoordinate2D {
         CLLocationCoordinate2D(latitude: latitude, longitude: longitude)

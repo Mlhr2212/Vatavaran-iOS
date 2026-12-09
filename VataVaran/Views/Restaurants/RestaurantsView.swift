@@ -11,10 +11,27 @@ struct RestaurantsView: View {
 
     @State private var restaurants: LoadState<[Restaurant]> = .loading
     @State private var query = ""
+    @State private var cuisine: String?
+    @State private var city: String?
+    @State private var usingMapKit = false
     @State private var mode: Mode = .list
     @State private var selected: Restaurant?
     @State private var loadedPlace: Place?
     @State private var requestID = UUID()
+
+    /// Cuisine filter options (value sent to the database, label shown).
+    private static let cuisines: [(label: String, value: String)] = [
+        ("Mexican", "mexican"), ("Chinese", "chinese"), ("Japanese", "japanese"),
+        ("Sushi", "sushi"), ("Italian", "italian"), ("Pizza", "pizza"),
+        ("Indian", "indian"), ("Thai", "thai"), ("Vietnamese", "vietnamese"),
+        ("Korean", "korean"), ("American", "american"), ("Burger", "burger"),
+        ("Mediterranean", "mediterranean"), ("Seafood", "seafood"),
+        ("Vegetarian", "vegetarian"), ("Vegan", "vegan"), ("Coffee shop", "coffee_shop")
+    ]
+
+    private var cuisineLabel: String {
+        Self.cuisines.first { $0.value == cuisine }?.label ?? "Any"
+    }
 
     var body: some View {
         NavigationStack {
@@ -22,6 +39,12 @@ struct RestaurantsView: View {
                 VStack(alignment: .leading, spacing: 12) {
                     header
                     searchField
+                    filterRow
+                    if usingMapKit {
+                        Text("Showing Apple Maps results — filters unavailable")
+                            .font(AppFont.tiny)
+                            .foregroundStyle(Theme.muted)
+                    }
                     Picker("View", selection: $mode) {
                         ForEach(Mode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                     }
@@ -73,6 +96,45 @@ struct RestaurantsView: View {
         }
         .padding(12)
         .background(Theme.surface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+
+    /// Cuisine and city filter chips, backed by the OpenStreetMap dataset.
+    private var filterRow: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                Menu {
+                    Button("Any") { cuisine = nil }
+                    ForEach(Self.cuisines, id: \.value) { option in
+                        Button(option.label) { cuisine = option.value }
+                    }
+                } label: {
+                    filterChip("Cuisine: \(cuisineLabel) ▾", active: cuisine != nil)
+                }
+
+                Menu {
+                    Button("Nearby") { city = nil }
+                    ForEach(BayAreaCity.all, id: \.name) { option in
+                        Button(option.name) {
+                            // OSM stores "San Jose" without the accent.
+                            city = option.name == "San José" ? "San Jose" : option.name
+                        }
+                    }
+                } label: {
+                    filterChip("City: \(city ?? "Near \(place.name)") ▾", active: city != nil)
+                }
+            }
+        }
+        .onChange(of: cuisine) { runSearch() }
+        .onChange(of: city) { runSearch() }
+    }
+
+    private func filterChip(_ title: String, active: Bool) -> some View {
+        Text(title)
+            .font(AppFont.caption.weight(.semibold))
+            .padding(.horizontal, 12)
+            .padding(.vertical, 7)
+            .foregroundStyle(active ? Color.white : Theme.ink)
+            .background(active ? Theme.ink : Theme.surface, in: Capsule())
     }
 
     // MARK: Content
@@ -138,8 +200,24 @@ struct RestaurantsView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .card(fill: Color.white, padding: 0)
             .padding(.horizontal, 20)
-            .padding(.bottom, 24)
+
+            Text("Restaurant data © OpenStreetMap contributors (ODbL). City uses the address listed in OpenStreetMap; some places have none.")
+                .font(AppFont.tiny)
+                .foregroundStyle(Theme.muted)
+                .padding(.horizontal, 20)
+                .padding(.top, 8)
+                .padding(.bottom, 24)
         }
+    }
+
+    /// The empty state mentions whichever filters are active.
+    private var emptyMessage: String {
+        var parts: [String] = []
+        if cuisine != nil { parts.append("cuisine \"\(cuisineLabel)\"") }
+        if let city { parts.append("city \"\(city)\"") }
+        if !query.isEmpty { parts.append("search \"\(query)\"") }
+        let filters = parts.isEmpty ? "" : " matching \(parts.joined(separator: " and "))"
+        return "Nothing came back for \(place.name)\(filters). Try a different search, filters, or location."
     }
 
     private var emptyState: some View {
@@ -152,7 +230,7 @@ struct RestaurantsView: View {
                 Text("No restaurants found")
                     .font(AppFont.rowTitle)
                     .foregroundStyle(Theme.ink)
-                Text("Nothing came back for \(place.name). Try a different search or location.")
+                Text(emptyMessage)
                     .font(AppFont.secondary)
                     .foregroundStyle(Theme.muted)
             }
@@ -185,9 +263,49 @@ struct RestaurantsView: View {
         requestID = id
         restaurants = .loading
         loadedPlace = requested
+        usingMapKit = false
+
+        guard SupabaseService.isConfigured else {
+            mapKitSearch(requested, id)
+            return
+        }
+        let trimmedQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        RestaurantDBService.fetch(
+            latitude: requested.latitude,
+            longitude: requested.longitude,
+            query: trimmedQuery.isEmpty ? nil : trimmedQuery,
+            cuisine: cuisine,
+            city: city
+        ) { result in
+            guard requested == place, id == requestID else { return }
+            switch result {
+            case .success(let items):
+                restaurants = .loaded(items.sorted {
+                    $0.distance(from: requested) < $1.distance(from: requested)
+                })
+            case .failure(let error):
+                if isOffline(error) {
+                    restaurants = .failed(APIError.message(for: error))
+                } else {
+                    // Supabase down/misbehaving: keep the screen useful via Apple Maps.
+                    mapKitSearch(requested, id)
+                }
+            }
+        }
+    }
+
+    private func mapKitSearch(_ requested: Place, _ id: UUID) {
+        usingMapKit = true
         RestaurantSearchService.search(query, latitude: requested.latitude, longitude: requested.longitude) {
             handle($0, requested, id)
         }
+    }
+
+    private func isOffline(_ error: Error) -> Bool {
+        guard let urlError = error as? URLError else { return false }
+        return urlError.code == .notConnectedToInternet
+            || urlError.code == .networkConnectionLost
+            || urlError.code == .timedOut
     }
 
     private func handle(_ result: Result<[Restaurant], Error>, _ requested: Place, _ id: UUID) {
