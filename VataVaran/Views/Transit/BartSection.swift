@@ -30,8 +30,12 @@ struct BartSection: View {
                 card(departures, redacted: false)
             }
             // No nearby station (nil) or no trains: show nothing, Muni stays the focus.
-        case .failed:
-            EmptyView()   // BART is secondary; stay quiet rather than shout an error
+        case .failed(let message):
+            // Only show the error when there is a station nearby to complain about;
+            // with no BART around, a failure stays hidden like an empty result.
+            if BartStations.nearest(latitude: place.latitude, longitude: place.longitude) != nil {
+                ErrorCard(title: "Can't load BART departures", message: message, retry: reload)
+            }
         }
     }
 

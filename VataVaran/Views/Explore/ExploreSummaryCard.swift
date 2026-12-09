@@ -9,6 +9,9 @@ struct ExploreSummaryCard: View {
     let weather: WeatherSnapshot?
     let air: AirQualitySnapshot?
     let vibe: VibeScore?
+    var weatherFailed = false
+    var airFailed = false
+    var onRetry: () -> Void = {}
     var onTapVibe: () -> Void
 
     var body: some View {
@@ -51,6 +54,13 @@ struct ExploreSummaryCard: View {
                 }
             }
             .accessibilityElement(children: .combine)
+        } else if weatherFailed {
+            Button(action: onRetry) {
+                Label("Weather unavailable — retry", systemImage: "arrow.clockwise")
+                    .font(AppFont.secondary)
+                    .foregroundStyle(Theme.danger)
+            }
+            .buttonStyle(.plain)
         } else {
             Text("Weather…").font(AppFont.secondary).foregroundStyle(Theme.muted)
         }
@@ -63,6 +73,13 @@ struct ExploreSummaryCard: View {
             Pill(text: "AQI \(air.usAQI)",
                  background: Theme.aqiPillBackgrounds[category.index],
                  foreground: Theme.aqiPillTexts[category.index])
+        } else if airFailed {
+            Button(action: onRetry) {
+                Label("AQI unavailable", systemImage: "arrow.clockwise")
+                    .font(AppFont.caption)
+                    .foregroundStyle(Theme.danger)
+            }
+            .buttonStyle(.plain)
         }
     }
 
@@ -81,6 +98,10 @@ struct ExploreSummaryCard: View {
                         Text("\(vibe.total) · \(vibe.label)")
                             .font(AppFont.rowTitle)
                             .foregroundStyle(Theme.ink)
+                    } else if weatherFailed {
+                        Text("Unavailable")
+                            .font(AppFont.body)
+                            .foregroundStyle(Theme.muted)
                     } else {
                         Text("Calculating…")
                             .font(AppFont.body)

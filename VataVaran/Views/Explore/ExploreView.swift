@@ -17,6 +17,10 @@ struct ExploreView: View {
     @State private var arrivals: [TransitArrival] = []
     @State private var vibe: VibeScore?
 
+    @State private var weatherFailed = false
+    @State private var airFailed = false
+    @State private var layerNotice: String?
+
     @State private var selectedRestaurant: Restaurant?
     @State private var showVibe = false
     @State private var loadedPlace: Place?
@@ -29,7 +33,9 @@ struct ExploreView: View {
                 topControls
             }
             .safeAreaInset(edge: .bottom) {
-                ExploreSummaryCard(place: place, weather: weather, air: air, vibe: vibe) {
+                ExploreSummaryCard(place: place, weather: weather, air: air, vibe: vibe,
+                                   weatherFailed: weatherFailed, airFailed: airFailed,
+                                   onRetry: reload) {
                     showVibe = true
                 }
             }
@@ -60,6 +66,26 @@ struct ExploreView: View {
                 layerChip(.restaurants, "Restaurants", "fork.knife")
                 layerChip(.transit, "Transit", "tram")
                 Spacer()
+            }
+
+            if let layerNotice {
+                HStack(spacing: 8) {
+                    Image(systemName: "exclamationmark.circle.fill")
+                        .foregroundStyle(Theme.danger)
+                    Text(layerNotice)
+                        .font(AppFont.caption)
+                        .foregroundStyle(Theme.ink)
+                    Spacer()
+                    Button { self.layerNotice = nil } label: {
+                        Image(systemName: "xmark")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(Theme.muted)
+                    }
+                    .accessibilityLabel("Dismiss")
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .background(.regularMaterial, in: Capsule())
             }
 
             ScrollView(.horizontal, showsIndicators: false) {
@@ -158,24 +184,51 @@ struct ExploreView: View {
         air = nil
         arrivals = []
         vibe = nil
+        weatherFailed = false
+        airFailed = false
+        layerNotice = nil
 
         RestaurantSearchService.nearby(latitude: requested.latitude, longitude: requested.longitude) { result in
-            guard requested == place, case .success(let items) = result else { return }
-            restaurants = items
+            guard requested == place else { return }
+            switch result {
+            case .success(let items):
+                restaurants = items
+            case .failure(let error):
+                layerNotice = "Restaurant layer: \(APIError.message(for: error))"
+            }
         }
         WeatherService.fetch(latitude: requested.latitude, longitude: requested.longitude) { result in
-            guard requested == place, case .success(let snapshot) = result else { return }
-            weather = snapshot
-            recomputeVibe()
+            guard requested == place else { return }
+            switch result {
+            case .success(let snapshot):
+                weather = snapshot
+                recomputeVibe()
+            case .failure:
+                weatherFailed = true
+            }
         }
         AirQualityService.fetch(latitude: requested.latitude, longitude: requested.longitude) { result in
-            guard requested == place, case .success(let snapshot) = result else { return }
-            air = snapshot
+            guard requested == place else { return }
+            switch result {
+            case .success(let snapshot):
+                air = snapshot
+            case .failure:
+                airFailed = true
+            }
         }
         StopMonitoringService.fetch(latitude: requested.latitude, longitude: requested.longitude) { result in
-            guard requested == place, case .success(let items) = result else { return }
-            arrivals = items
-            recomputeVibe()
+            guard requested == place else { return }
+            switch result {
+            case .success(let items):
+                arrivals = items
+                recomputeVibe()
+            case .failure(let error):
+                // Only mention it when transit is the visible layer — the summary
+                // already reports weather failures and empty arrivals are normal.
+                if activeLayer == .transit {
+                    layerNotice = "Transit layer: \(APIError.message(for: error))"
+                }
+            }
         }
     }
 
