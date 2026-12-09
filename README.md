@@ -111,4 +111,30 @@ We used an AI coding assistant as a development tool alongside our own design, d
 
 ### Contributions
 
-> Malhar and Manan: replace this note with an honest summary of what each of you did (for example, design, Figma wireframes, proposal, backend setup, testing, code review, specific features). Add it yourselves so it reflects your own work.
+Vatavaran (iOS), CSC 680/780 final project, Fall 2026
+Team: Malhar Kansara and Manan
+
+We built the app with help from Devin, an AI coding assistant, which also made many of the commits.
+
+#### Feature ownership (50-50)
+
+We worked on the features together, so we divided them randomly for ownership. The owner of an area reviews it, tests it, fixes bugs, and explains it in the demo. Hours are size estimates, not logged time.
+
+##### Malhar (35 hours)
+
+| Area | Must-have | Hours | Main files |
+| --- | --- | --- | --- |
+| Transit: arrivals, agency filter, stop detail, BART, ghost indicator, service alerts | 5 | 14 | `StopMonitoringService`, `BartService`, `BartAdvisoryService`, `TransitAlertService`, `Views/Transit` |
+| Accounts: sign-up, sign-in, password reset | 8 | 10 | `AuthService`, `KeychainStore`, `SupabaseService`, `Views/Account` |
+| Tabs and shared location | 1, 2 | 7 | `ContentView`, `LocationService`, `PlaceSearchService`, `LocationPickerView` |
+| Air quality detail and Vibe detail | 4 | 4 | `AirQualityDetailView`, `AirQualityService`, `VibeDetailView`, `VibeScore` |
+
+##### Manan (35 hours)
+
+| Area | Must-have | Hours | Main files |
+| --- | --- | --- | --- |
+| Ghost-bus reports and community counts | 9 | 6 | `ReportGhostView`, `GhostSummaryCard`, `GhostReportService` |
+| Loading, error, and offline states, plus regression checks | 10 | 5 | `LoadState`, `HTTP`, `RegressionTests.swift` |
+| Restaurants: search, filters, list, clustered map, detail, data import | 6 | 12 | `Views/Restaurants`, `RestaurantDBService`, `ClusterMapView`, `import_restaurants.py` |
+| Explore map | 7 | 6 | `ExploreView`, `ExploreSummaryCard` |
+| Conditions and weather alerts | 3 | 6 | `ConditionsView`, `WeatherService`, `WeatherAlertService` |
