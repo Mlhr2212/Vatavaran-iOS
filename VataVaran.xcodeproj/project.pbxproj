@@ -10,9 +10,22 @@
 		C4454CC230C06C2100097163 /* VataVaran.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = VataVaran.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
+/* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		C4454D3630C8EA0C00097163 /* Exceptions for "VataVaran" folder in "VataVaran" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = C4454CC130C06C2100097163 /* VataVaran */;
+		};
+/* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
+
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		C4454CC430C06C2100097163 /* VataVaran */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				C4454D3630C8EA0C00097163 /* Exceptions for "VataVaran" folder in "VataVaran" target */,
+			);
 			path = VataVaran;
 			sourceTree = "<group>";
 		};
@@ -253,6 +266,7 @@
 				CURRENT_PROJECT_VERSION = 1;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = VataVaran/Info.plist;
 				INFOPLIST_KEY_LSApplicationCategoryType = "";
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Vatavaran uses your location to show weather, air quality and transit near you.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
@@ -286,6 +300,7 @@
 				CURRENT_PROJECT_VERSION = 1;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = VataVaran/Info.plist;
 				INFOPLIST_KEY_LSApplicationCategoryType = "";
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Vatavaran uses your location to show weather, air quality and transit near you.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
