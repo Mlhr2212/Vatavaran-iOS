@@ -11,7 +11,7 @@ enum AppTab: Hashable {
 /// signed-in Supabase session (restored from the Keychain, persisted on change).
 struct ContentView: View {
     @State private var selectedTab: AppTab = .conditions
-    @State private var place = Place.mission
+    @State private var place: Place = ContentView.savedPlace ?? .mission
     @State private var session: AuthSession? = KeychainStore.load()
     @State private var recoverySession: AuthSession?
     @State private var authMessage: String?
@@ -36,6 +36,11 @@ struct ContentView: View {
                 .tag(AppTab.restaurants)
         }
         .tint(Theme.accent)
+        .onChange(of: place) {
+            if let data = try? JSONEncoder().encode(place) {
+                UserDefaults.standard.set(data, forKey: "selectedPlace")
+            }
+        }
         .onChange(of: session) {
             if let session {
                 KeychainStore.save(session)
@@ -69,6 +74,14 @@ struct ContentView: View {
         } message: {
             Text(authMessage ?? "")
         }
+    }
+}
+
+private extension ContentView {
+    /// The place the user last picked, restored across launches.
+    static var savedPlace: Place? {
+        guard let data = UserDefaults.standard.data(forKey: "selectedPlace") else { return nil }
+        return try? JSONDecoder().decode(Place.self, from: data)
     }
 }
 

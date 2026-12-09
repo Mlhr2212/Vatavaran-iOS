@@ -422,6 +422,15 @@ struct RegressionTests {
                && values(countyQuery, "city").isEmpty,
                "County filter replaces city and the bounding box")
 
+        // MARK: Place persistence
+
+        let saved = try! JSONEncoder().encode(Place(name: "Civic Center", subtitle: "San Francisco",
+                                                    latitude: 37.7793, longitude: -122.4193))
+        let restored = try! JSONDecoder().decode(Place.self, from: saved)
+        expect(restored == Place(name: "Civic Center", subtitle: "San Francisco",
+                                 latitude: 37.7793, longitude: -122.4193),
+               "Selected place round-trips through JSON for UserDefaults persistence")
+
         if CommandLine.arguments.contains("--live-bart") {
             let result = await withCheckedContinuation { continuation in
                 BartService.fetch(latitude: 37.7524, longitude: -122.4182) {

@@ -39,6 +39,7 @@ nonisolated final class LocationService: NSObject, CLLocationManagerDelegate, @u
     private var keepAlive: LocationService?   // hold ourselves up during the request
     private var timeout: DispatchWorkItem?
     private var requestID = UUID()
+    private var hasRequestedFix = false
 
     /// Requests permission if needed, then one location fix, then a friendly name.
     func requestCurrentPlace(completion: @escaping @MainActor (Result<Place, LocationError>) -> Void) {
@@ -47,6 +48,7 @@ nonisolated final class LocationService: NSObject, CLLocationManagerDelegate, @u
             return
         }
         requestID = UUID()
+        hasRequestedFix = false
         self.completion = completion
         self.keepAlive = self
         manager.desiredAccuracy = kCLLocationAccuracyHundredMeters
@@ -57,11 +59,20 @@ nonisolated final class LocationService: NSObject, CLLocationManagerDelegate, @u
         self.timeout = timeout
         DispatchQueue.main.asyncAfter(deadline: .now() + 12, execute: timeout)
 
-        // Setting the delegate makes CoreLocation report the current status through
-        // locationManagerDidChangeAuthorization, which drives the rest of the flow.
         manager.delegate = self
-        if manager.authorizationStatus == .notDetermined {
+
+        // locationManagerDidChangeAuthorization only fires when the status
+        // *changes*, so act on the current status right now or the request
+        // would sit until the timeout on every repeat use.
+        switch manager.authorizationStatus {
+        case .authorizedWhenInUse, .authorizedAlways:
+            startFix()
+        case .denied, .restricted:
+            finish(.failure(.denied))
+        case .notDetermined:
             manager.requestWhenInUseAuthorization()
+        @unknown default:
+            finish(.failure(.unavailable))
         }
     }
 
@@ -70,7 +81,7 @@ nonisolated final class LocationService: NSObject, CLLocationManagerDelegate, @u
     func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
         switch manager.authorizationStatus {
         case .authorizedWhenInUse, .authorizedAlways:
-            manager.requestLocation()
+            startFix()
         case .denied, .restricted:
             finish(.failure(.denied))
         case .notDetermined:
@@ -93,6 +104,20 @@ nonisolated final class LocationService: NSObject, CLLocationManagerDelegate, @u
     }
 
     // MARK: Helpers
+
+    /// Starts the location fix at most once per request. If CoreLocation already
+    /// has a fresh, accurate fix we use it immediately instead of asking again.
+    private func startFix() {
+        guard !hasRequestedFix, completion != nil else { return }
+        hasRequestedFix = true
+        if let recent = manager.location,
+           Date().timeIntervalSince(recent.timestamp) < 60,
+           recent.horizontalAccuracy >= 0, recent.horizontalAccuracy <= 1000 {
+            reverseGeocode(recent)
+            return
+        }
+        manager.requestLocation()
+    }
 
     /// Turns a raw coordinate into a neighborhood/city name when we can.
     private func reverseGeocode(_ location: CLLocation) {
@@ -136,7 +161,8 @@ nonisolated final class LocationService: NSObject, CLLocationManagerDelegate, @u
         geocoder?.cancel()
         geocoder = nil
         manager.stopUpdatingLocation()
-        manager.delegate = nil
+        // Keep the delegate assigned — it's reset on every request anyway, and
+        // nil-ing it buys nothing but risk.
         keepAlive = nil
         Task { @MainActor in callback(result) }
     }

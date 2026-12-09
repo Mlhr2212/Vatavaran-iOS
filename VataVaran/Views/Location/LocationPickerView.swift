@@ -104,9 +104,17 @@ struct LocationPickerView: View {
 
             if let locationError {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(locationError.message)
+                    Label(locationError.message, systemImage: "exclamationmark.triangle.fill")
                         .font(AppFont.secondary)
-                        .foregroundStyle(Theme.muted)
+                        .foregroundStyle(Theme.danger)
+                        .symbolRenderingMode(.multicolor)
+                    #if targetEnvironment(simulator)
+                    if case .unavailable = locationError {
+                        Text("On the simulator, choose Features ▸ Location ▸ a location first.")
+                            .font(AppFont.secondary)
+                            .foregroundStyle(Theme.muted)
+                    }
+                    #endif
                     if case .denied = locationError {
                         Button("Open Settings", action: openSettings)
                             .font(AppFont.body.weight(.semibold))

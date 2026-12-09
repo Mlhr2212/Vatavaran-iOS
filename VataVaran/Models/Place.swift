@@ -2,7 +2,7 @@ import Foundation
 import CoreLocation
 
 /// A spot on the map that every tab looks up: weather, transit stops, restaurants.
-struct Place: Equatable, Hashable {
+struct Place: Equatable, Hashable, Codable {
     var name: String
     var subtitle: String
     var latitude: Double
