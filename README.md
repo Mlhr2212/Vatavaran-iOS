@@ -9,7 +9,7 @@ CSC 680/780 final project, Fall 2026.
 | Name | GitHub |
 | --- | --- |
 | Malhar Kansara | [@Mlhr2212](https://github.com/Mlhr2212) |
-| Manan Patel    | (Mananp2207) |
+| Manan Patel    | [@Mananp2207](https://github.com/Mananp2207)|
 
 
 ## What the app does
