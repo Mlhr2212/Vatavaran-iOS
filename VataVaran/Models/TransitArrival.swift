@@ -53,6 +53,23 @@ struct TransitArrival: Identifiable, Equatable {
         return max(0, predicted - scheduledMinutes)
     }
 
+    /// A copy with community ghost-report counts (keyed by route short name)
+    /// merged in from the backend.
+    func withGhostReports(_ counts: [String: Int]) -> TransitArrival {
+        TransitArrival(
+            id: id,
+            routeShortName: routeShortName,
+            routeLongName: routeLongName,
+            destination: destination,
+            stopName: stopName,
+            stopCode: stopCode,
+            scheduledMinutes: scheduledMinutes,
+            predictedMinutes: predictedMinutes,
+            ghostStatus: ghostStatus,
+            ghostReports: counts[routeShortName] ?? 0
+        )
+    }
+
     /// Gray rows shown (blurred) while the real arrivals load.
     static let placeholders: [TransitArrival] = (0..<3).map { i in
         TransitArrival(

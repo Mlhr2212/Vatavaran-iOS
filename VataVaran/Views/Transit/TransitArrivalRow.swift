@@ -56,7 +56,11 @@ struct TransitArrivalRow: View {
                 .font(AppFont.caption)
                 .foregroundStyle(Theme.late)
         case .ghost where arrival.ghostReports > 0:
-            Text("\(arrival.ghostReports) community reports")
+            Text("· \(arrival.ghostReports) \(arrival.ghostReports == 1 ? "report" : "reports") in 3h")
+                .font(AppFont.caption)
+                .foregroundStyle(Theme.ghostText)
+        case _ where arrival.ghostReports > 0:
+            Text("· \(arrival.ghostReports) \(arrival.ghostReports == 1 ? "report" : "reports") in 3h")
                 .font(AppFont.caption)
                 .foregroundStyle(Theme.ghostText)
         default:

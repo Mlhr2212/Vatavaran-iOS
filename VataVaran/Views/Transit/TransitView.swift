@@ -6,11 +6,14 @@ import SwiftUI
 
 struct TransitView: View {
     @Binding var place: Place
+    @Binding var session: AuthSession?
 
     @State private var arrivals: LoadState<[TransitArrival]> = .loading
     @State private var loadedPlace: Place?
     @State private var loadedAt: Date = .distantPast
     @State private var showAlerts = false
+    @State private var showAccount = false
+    @State private var showReport = false
     @State private var requestID = UUID()
     @State private var refreshID = UUID()
 
@@ -31,6 +34,13 @@ struct TransitView: View {
             .navigationDestination(isPresented: $showAlerts) {
                 ServiceAlertsView(place: place)
             }
+            .sheet(isPresented: $showAccount) {
+                AccountView(session: $session)
+            }
+            .sheet(isPresented: $showReport) {
+                ReportGhostView(session: $session, stop: nearestStop,
+                                routes: reportRoutes, onSubmitted: refreshCounts)
+            }
             .onAppear { loadIfNeeded() }
             .onChange(of: place) { reload() }
         }
@@ -46,6 +56,8 @@ struct TransitView: View {
                     .font(AppFont.pageTitle)
                     .foregroundStyle(Theme.ink)
                 Spacer()
+                RoundIconButton(systemName: session == nil ? "person.crop.circle" : "person.crop.circle.fill",
+                                label: "Account") { showAccount = true }
                 RoundIconButton(systemName: "bell", label: "Service alerts") { showAlerts = true }
                 RoundIconButton(systemName: "arrow.clockwise", label: "Refresh", action: reload)
             }
@@ -81,7 +93,7 @@ struct TransitView: View {
             arrivalsCard(title: "Nearby arrivals", subtitle: nil, items: TransitArrival.placeholders)
                 .redacted(reason: .placeholder)
         case .loaded(let items):
-            GhostSummaryCard(arrivals: items)
+            GhostSummaryCard(arrivals: items, onReport: { showReport = true })
             if items.isEmpty {
                 emptyCard
             } else {
@@ -106,7 +118,7 @@ struct TransitView: View {
                 ForEach(Array(items.enumerated()), id: \.element.id) { index, arrival in
                     if let stop = MuniStops.all.first(where: { $0.id == arrival.stopCode }) {
                         NavigationLink {
-                            StopDetailView(stop: stop)
+                            StopDetailView(stop: stop, session: $session)
                         } label: {
                             HStack(spacing: 8) {
                                 TransitArrivalRow(arrival: arrival)
@@ -160,7 +172,22 @@ struct TransitView: View {
 
     /// The closest built-in Muni stop to the current place, for the section subtitle.
     private var nearestStopName: String? {
-        MuniStops.within(latitude: place.latitude, longitude: place.longitude, radiusMeters: 1200).first?.name
+        nearestStop?.name
+    }
+
+    private var nearestStop: MuniStop? {
+        MuniStops.within(latitude: place.latitude, longitude: place.longitude, radiusMeters: 1200).first
+    }
+
+    /// Routes the rider can pick in the report sheet: current arrivals first.
+    private var reportRoutes: [String] {
+        var routes: [String] = []
+        if case .loaded(let items) = arrivals {
+            for arrival in items where !routes.contains(arrival.routeShortName) {
+                routes.append(arrival.routeShortName)
+            }
+        }
+        return routes
     }
 
     // MARK: Loading
@@ -189,9 +216,20 @@ struct TransitView: View {
             case .success(let items):
                 arrivals = .loaded(items)
                 loadedAt = Date()
+                refreshCounts()
             case .failure(let error):
                 arrivals = .failed(APIError.message(for: error))
             }
+        }
+    }
+
+    /// Merges community ghost-report counts into the loaded arrivals.
+    /// A failure here stays silent — arrivals are the important part.
+    private func refreshCounts() {
+        GhostReportService.counts { result in
+            guard case .success(let counts) = result, !counts.isEmpty,
+                  case .loaded(let current) = arrivals else { return }
+            arrivals = .loaded(current.map { $0.withGhostReports(counts) })
         }
     }
 }

@@ -3,11 +3,13 @@ import MapKit
 
 struct StopDetailView: View {
     let stop: MuniStop
+    @Binding var session: AuthSession?
 
     @State private var arrivals: LoadState<[TransitArrival]> = .loading
     @State private var checkedAt: Date?
     @State private var isRefreshing = false
     @State private var requestID = UUID()
+    @State private var showReport = false
 
     var body: some View {
         ScrollView {
@@ -39,6 +41,17 @@ struct StopDetailView: View {
                     if isRefreshing { ProgressView() }
                 }
                 content
+                Button { showReport = true } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "exclamationmark.bubble")
+                        Text("Report a ghost bus").font(AppFont.body.weight(.semibold))
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 14)
+                    .foregroundStyle(Theme.link)
+                    .background(Theme.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                }
+                .buttonStyle(.plain)
                 if let checkedAt {
                     Text("Checked \(checkedAt, style: .time)")
                         .font(AppFont.caption)
@@ -62,6 +75,10 @@ struct StopDetailView: View {
                 .accessibilityLabel("Refresh departure board")
                 .disabled(isRefreshing)
             }
+        }
+        .sheet(isPresented: $showReport) {
+            ReportGhostView(session: $session, stop: stop, routes: boardRoutes,
+                            onSubmitted: refreshCounts)
         }
         .onAppear {
             if checkedAt == nil { reload() }
@@ -113,6 +130,16 @@ struct StopDetailView: View {
         .card(fill: Color.white, padding: 0)
     }
 
+    /// Routes currently on this stop's board, for the report picker.
+    private var boardRoutes: [String] {
+        guard case .loaded(let items) = arrivals else { return [] }
+        var routes: [String] = []
+        for arrival in items where !routes.contains(arrival.routeShortName) {
+            routes.append(arrival.routeShortName)
+        }
+        return routes
+    }
+
     private func reload() {
         let requested = stop
         let id = UUID()
@@ -125,9 +152,19 @@ struct StopDetailView: View {
             case .success(let items):
                 arrivals = .loaded(items)
                 checkedAt = Date()
+                refreshCounts()
             case .failure(let error):
                 arrivals = .failed(APIError.message(for: error))
             }
+        }
+    }
+
+    /// Merges community ghost-report counts into the board. Silent on failure.
+    private func refreshCounts() {
+        GhostReportService.counts { result in
+            guard case .success(let counts) = result, !counts.isEmpty,
+                  case .loaded(let current) = arrivals else { return }
+            arrivals = .loaded(current.map { $0.withGhostReports(counts) })
         }
     }
 }

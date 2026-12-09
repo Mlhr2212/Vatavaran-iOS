@@ -2,6 +2,7 @@ import SwiftUI
 
 struct GhostSummaryCard: View {
     let arrivals: [TransitArrival]
+    var onReport: (() -> Void)?
 
     var body: some View {
         let summary = GhostSummary(arrivals: arrivals)
@@ -24,12 +25,22 @@ struct GhostSummaryCard: View {
                     Text("These predictions are overdue or have stopped updating. Detection is experimental, not confirmation that a bus is missing.")
                         .font(AppFont.caption)
                         .foregroundStyle(Theme.muted)
+                    if let onReport {
+                        Button("Report a ghost bus →", action: onReport)
+                            .font(AppFont.secondary.weight(.semibold))
+                            .foregroundStyle(Theme.link)
+                    }
                 }
                 Spacer(minLength: 0)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .card(fill: Theme.ghostBackground)
             .accessibilityElement(children: .combine)
+        } else if let onReport {
+            Button("Report a ghost bus →", action: onReport)
+                .font(AppFont.secondary.weight(.semibold))
+                .foregroundStyle(Theme.link)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 }

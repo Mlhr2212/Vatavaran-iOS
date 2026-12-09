@@ -3,6 +3,7 @@ import SwiftUI
 /// The Conditions tab: weather, what to wear, air quality, and any weather alerts.
 struct ConditionsView: View {
     @Binding var place: Place
+    @Binding var session: AuthSession?
 
     @State private var weather: LoadState<WeatherSnapshot> = .loading
     @State private var air: LoadState<AirQualitySnapshot> = .loading
@@ -12,6 +13,7 @@ struct ConditionsView: View {
     @State private var loadedPlace: Place?
     @State private var loadedAt: Date = .distantPast
     @State private var showDataSources = false
+    @State private var showAccount = false
 
     var body: some View {
         NavigationStack {
@@ -29,6 +31,9 @@ struct ConditionsView: View {
             .background(Theme.background)
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(isPresented: $showDataSources) { DataSourcesView() }
+            .sheet(isPresented: $showAccount) {
+                AccountView(session: $session)
+            }
             .onAppear { loadIfNeeded() }
             .onChange(of: place) { reload() }
         }
@@ -44,6 +49,8 @@ struct ConditionsView: View {
                     .font(AppFont.pageTitle)
                     .foregroundStyle(Theme.ink)
                 Spacer()
+                RoundIconButton(systemName: session == nil ? "person.crop.circle" : "person.crop.circle.fill",
+                                label: "Account") { showAccount = true }
                 RoundIconButton(systemName: "info.circle", label: "Data sources") { showDataSources = true }
                 RoundIconButton(systemName: "arrow.clockwise", label: "Refresh", action: reload)
             }
