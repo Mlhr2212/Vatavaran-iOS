@@ -1,6 +1,7 @@
 // Views/Transit/ServiceAlertsView.swift
-// Service alerts: BART advisories and National Weather Service alerts for the place.
-// Each source is best-effort, so one failing doesn't hide the other.
+// Service alerts: 511 alerts for Muni/Caltrain/Golden Gate, BART advisories and
+// National Weather Service alerts for the place. Each source is best-effort,
+// so one failing doesn't hide the others.
 
 import SwiftUI
 
@@ -9,6 +10,8 @@ struct ServiceAlertsView: View {
 
     @State private var bart: LoadState<[TransitAlert]> = .loading
     @State private var weather: LoadState<[TransitAlert]> = .loading
+    @State private var alerts511: [TransitAlert]?
+    @State private var sourcesFailed = 0
 
     var body: some View {
         ScrollView {
@@ -37,6 +40,11 @@ struct ServiceAlertsView: View {
             allClear
         } else {
             ForEach(alerts) { alertCard($0) }
+        }
+        if sourcesFailed > 0 {
+            Text("Some alerts couldn't load.")
+                .font(AppFont.tiny)
+                .foregroundStyle(Theme.muted)
         }
     }
 
@@ -72,7 +80,7 @@ struct ServiceAlertsView: View {
             Text("All clear")
                 .font(AppFont.rowTitle)
                 .foregroundStyle(Theme.ink)
-            Text("No BART advisories or weather alerts for \(place.name) right now.")
+            Text("No Muni, Caltrain, Golden Gate, BART or weather alerts for \(place.name) right now.")
                 .font(AppFont.secondary)
                 .foregroundStyle(Theme.muted)
         }
@@ -83,7 +91,7 @@ struct ServiceAlertsView: View {
     // MARK: Data
 
     private var allAlerts: [TransitAlert] {
-        loaded(bart) + loaded(weather)
+        (alerts511 ?? []) + loaded(bart) + loaded(weather)
     }
 
     private func loaded(_ state: LoadState<[TransitAlert]>) -> [TransitAlert] {
@@ -94,10 +102,28 @@ struct ServiceAlertsView: View {
     private var isLoading: Bool {
         if case .loading = bart { return true }
         if case .loading = weather { return true }
-        return false
+        return alerts511 == nil && sourcesFailed == 0
     }
 
     private func loadIfNeeded() {
+        if alerts511 == nil {
+            var collected: [TransitAlert] = []
+            var failed = 0
+            var remaining = TransitAgency.allCases.count
+            for agency in TransitAgency.allCases {
+                TransitAlertService.fetch(agency: agency.rawValue) { result in
+                    switch result {
+                    case .success(let alerts): collected.append(contentsOf: alerts)
+                    case .failure: failed += 1
+                    }
+                    remaining -= 1
+                    if remaining == 0 {
+                        alerts511 = collected
+                        sourcesFailed = failed
+                    }
+                }
+            }
+        }
         if case .loading = bart {
             BartAdvisoryService.fetch { result in
                 bart = .loaded((try? result.get()) ?? [])

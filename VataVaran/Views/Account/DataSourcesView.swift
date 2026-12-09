@@ -16,7 +16,7 @@ struct DataSourcesView: View {
         Source(name: "OpenStreetMap", use: "Restaurant listings, cuisine and hours", license: "© OpenStreetMap contributors (ODbL)"),
         Source(name: "Supabase", use: "Accounts and community ghost reports", license: "Hosted by Vatavaran"),
         Source(name: "Open-Meteo", use: "Weather and US air quality", license: "CC BY 4.0"),
-        Source(name: "511 SF Bay", use: "Muni live arrivals", license: "511 SF Bay Open Data"),
+        Source(name: "511 SF Bay", use: "Muni, Caltrain and Golden Gate arrivals and alerts", license: "511 SF Bay Open Data"),
         Source(name: "BART API", use: "Train departures and advisories", license: "BART public API"),
         Source(name: "National Weather Service", use: "Weather alerts", license: "US government, public domain")
     ]
