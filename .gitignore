@@ -17,3 +17,5 @@ xcuserdata/
 # Secrets. Never commit real keys. Only Secrets.example.plist is tracked.
 Secrets.plist
 VataVaran/Secrets.plist
+
+__pycache__/
