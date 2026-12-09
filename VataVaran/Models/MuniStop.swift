@@ -1,21 +1,49 @@
 // Models/MuniStop.swift
-// A small built-in list of SF Muni stops and a "which are near me" helper.
-//
-// Ported from the web app's lib/api/stops.ts. In production you'd ingest Muni's
-// GTFS-static stops.txt weekly; this inline subset of the busiest stops is enough
-// to find nearby stops to monitor. stop_id values match the SF Muni GTFS feed.
+// A transit stop we can monitor via 511 — now any SF-area stop, not just Muni.
+// The full list (every SF Muni stop plus Caltrain and Golden Gate stops inside
+// the city) ships as bundled TransitStops.json; the small inline list below is
+// the fallback when the resource isn't in the bundle (e.g. the test harness).
 
 import Foundation
 
 struct MuniStop: Equatable {
-    let id: String          // GTFS stop_id, used as the 511 stopCode
+    let id: String          // 511 stop id, used as the stopCode parameter
     let name: String
     let latitude: Double
     let longitude: Double
+    var agency: String = "SF"   // 511 operator code: SF, CT or GG
 }
 
 enum MuniStops {
-    static let all: [MuniStop] = [
+    /// Every stop we can monitor: the bundled TransitStops.json when it's in the
+    /// app bundle, otherwise the inline SF Muni subset below.
+    static let all: [MuniStop] = bundled ?? busy
+
+    /// Decodes the bundled stop resource: [{id, name, lat, lng, agency}].
+    static func decode(_ data: Data) throws -> [MuniStop] {
+        struct Row: Decodable {
+            let id: String
+            let name: String
+            let lat: Double
+            let lng: Double
+            let agency: String
+        }
+        return try JSONDecoder().decode([Row].self, from: data).map {
+            MuniStop(id: $0.id, name: $0.name, latitude: $0.lat, longitude: $0.lng, agency: $0.agency)
+        }
+    }
+
+    private static let bundled: [MuniStop]? = {
+        guard let url = Bundle.main.url(forResource: "TransitStops", withExtension: "json"),
+              let data = try? Data(contentsOf: url),
+              let stops = try? decode(data), !stops.isEmpty else { return nil }
+        return stops
+    }()
+
+    /// The small hand-picked set of high-ridership stops used before the full
+    /// feed shipped. Still the bundle fallback, and now also used to guarantee
+    /// route diversity on the nearby board.
+    static let busy: [MuniStop] = [
         // Mission corridor
         MuniStop(id: "15728", name: "Mission St & 24th St", latitude: 37.7521, longitude: -122.4181),
         MuniStop(id: "13290", name: "16th St & Mission St", latitude: 37.7647, longitude: -122.4198),
@@ -51,8 +79,16 @@ enum MuniStops {
     ]
 
     /// Every stop within `radiusMeters` of the given point, nearest first.
-    static func within(latitude: Double, longitude: Double, radiusMeters: Double = 800) -> [MuniStop] {
-        all
+    /// Optionally restricted to one agency and/or a custom stop list.
+    static func within(
+        latitude: Double,
+        longitude: Double,
+        radiusMeters: Double = 800,
+        stops: [MuniStop] = MuniStops.all,
+        agency: TransitAgency? = nil
+    ) -> [MuniStop] {
+        stops
+            .filter { agency == nil || $0.agency == agency!.rawValue }
             .map { (stop: $0, distance: haversine(latitude, longitude, $0.latitude, $0.longitude)) }
             .filter { $0.distance <= radiusMeters }
             .sorted { $0.distance < $1.distance }
