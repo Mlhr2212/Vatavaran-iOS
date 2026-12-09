@@ -201,7 +201,7 @@ struct RestaurantsView: View {
             .card(fill: Color.white, padding: 0)
             .padding(.horizontal, 20)
 
-            Text("Restaurant data © OpenStreetMap contributors (ODbL). City uses the address listed in OpenStreetMap; some places have none.")
+            Text("Restaurant data © OpenStreetMap contributors (ODbL). San Francisco uses the county, so every SF restaurant is included; other cities use the address listed in OpenStreetMap.")
                 .font(AppFont.tiny)
                 .foregroundStyle(Theme.muted)
                 .padding(.horizontal, 20)
@@ -270,12 +270,16 @@ struct RestaurantsView: View {
             return
         }
         let trimmedQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        // San Francisco uses the county column so every SF restaurant is
+        // included; other cities still use the OSM address city.
+        let isCountyCity = city == "San Francisco"
         RestaurantDBService.fetch(
             latitude: requested.latitude,
             longitude: requested.longitude,
             query: trimmedQuery.isEmpty ? nil : trimmedQuery,
             cuisine: cuisine,
-            city: city
+            city: isCountyCity ? nil : city,
+            county: isCountyCity ? city : nil
         ) { result in
             guard requested == place, id == requestID else { return }
             switch result {

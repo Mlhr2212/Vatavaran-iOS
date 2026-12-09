@@ -30,13 +30,14 @@ nonisolated enum RestaurantDBService {
         query: String? = nil,
         cuisine: String? = nil,
         city: String? = nil,
+        county: String? = nil,
         completion: @escaping @MainActor (Result<[Restaurant], Error>) -> Void
     ) {
         do {
             let request = try SupabaseService.request(
                 "/rest/v1/restaurants",
                 query: queryItems(latitude: latitude, longitude: longitude,
-                                  query: query, cuisine: cuisine, city: city)
+                                  query: query, cuisine: cuisine, city: city, county: county)
             )
             HTTP.send(request) { result in
                 completion(result.flatMap { data in
@@ -60,14 +61,19 @@ nonisolated enum RestaurantDBService {
         longitude: Double,
         query: String?,
         cuisine: String?,
-        city: String?
+        city: String?,
+        county: String? = nil
     ) -> [URLQueryItem] {
         var items: [URLQueryItem] = [
             URLQueryItem(name: "select", value: "id,name,cuisine,lat,lng,housenumber,street,city,phone,website,opening_hours")
         ]
         let trimmedCity = clean(city)
+        let trimmedCounty = clean(county)
         let trimmedQuery = clean(query)
-        if let trimmedCity {
+        if let trimmedCounty {
+            // The county column is filled for every row — complete coverage.
+            items.append(URLQueryItem(name: "county", value: "eq.\(trimmedCounty)"))
+        } else if let trimmedCity {
             items.append(URLQueryItem(name: "city", value: "ilike.\(trimmedCity)"))
         } else {
             // ~111 km per degree of latitude; longitude shrinks with latitude.
