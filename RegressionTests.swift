@@ -148,6 +148,175 @@ struct RegressionTests {
             expect(false, "Stop detail fails gracefully when the 511 key is missing")
         }
 
+        // MARK: Supabase auth
+
+        let tokenJSON = """
+        {"access_token":"aaa","refresh_token":"rrr","expires_in":3600,
+         "expires_at":1899999999,"user":{"id":"u1","email":"a@b.co"}}
+        """.data(using: .utf8)!
+        let tokenResponse = try! JSONDecoder().decode(AuthTokenResponse.self, from: tokenJSON)
+        let tokenSession = tokenResponse.session
+        expect(tokenSession?.accessToken == "aaa" && tokenSession?.userID == "u1"
+               && tokenSession?.email == "a@b.co",
+               "Token response decodes access/refresh tokens and user")
+        expect(tokenSession?.expiresAt == Date(timeIntervalSince1970: 1_899_999_999),
+               "AuthSession prefers expires_at over expires_in")
+
+        let fallbackJSON = """
+        {"access_token":"aaa","refresh_token":"rrr","expires_in":3600,"user":{"id":"u2"}}
+        """.data(using: .utf8)!
+        let fallback = try! JSONDecoder().decode(AuthTokenResponse.self, from: fallbackJSON).session
+        expect(fallback != nil
+               && abs(fallback!.expiresAt.timeIntervalSinceNow - 3600) < 5,
+               "AuthSession falls back to now + expires_in")
+
+        let expiring = AuthSession(accessToken: "a", refreshToken: "r",
+                                   expiresAt: Date().addingTimeInterval(30),
+                                   userID: "u", email: nil)
+        let fresh = AuthSession(accessToken: "a", refreshToken: "r",
+                                expiresAt: Date().addingTimeInterval(3600),
+                                userID: "u", email: nil)
+        expect(expiring.isExpiringSoon && !fresh.isExpiringSoon,
+               "isExpiringSoon flags tokens expiring within a minute")
+
+        let recoveryURL = URL(string: "vatavaran://auth-callback#access_token=tok&refresh_token=ref&expires_in=3600&type=recovery")!
+        if case .session(let cbSession, let cbType)? = AuthSession.fromCallback(recoveryURL) {
+            expect(cbSession.accessToken == "tok" && cbSession.refreshToken == "ref" && cbType == "recovery",
+                   "Callback fragment parses tokens and recovery type")
+        } else {
+            expect(false, "Callback fragment parses tokens and recovery type")
+        }
+        let errorURL = URL(string: "vatavaran://auth-callback#error=access_denied&error_description=Email+link+is+invalid+or+has+expired")!
+        if case .error(let message)? = AuthSession.fromCallback(errorURL) {
+            expect(message == "Email link is invalid or has expired",
+                   "Callback error_description decodes '+' as spaces")
+        } else {
+            expect(false, "Callback error_description decodes '+' as spaces")
+        }
+        expect(AuthSession.fromCallback(URL(string: "https://example.com/")!) == nil
+               && AuthSession.fromCallback(URL(string: "vatavaran://auth-callback#foo=bar")!) == nil,
+               "Unrelated URLs and tokenless callbacks return nil")
+
+        // MARK: APIError mapping
+
+        func server(_ status: Int, _ code: String?, _ message: String?) -> APIError {
+            .server(status: status, code: code, message: message)
+        }
+        expect(APIError.message(for: server(400, "invalid_credentials", "Invalid login credentials"))
+               .contains("don't match"), "invalid_credentials maps to a wrong-password message")
+        expect(APIError.message(for: server(400, nil, "Invalid login credentials"))
+               .contains("don't match"), "Raw 'Invalid login credentials' message maps too")
+        expect(APIError.message(for: server(400, "email_not_confirmed", nil))
+               .contains("Confirm your email"), "email_not_confirmed asks the user to confirm")
+        expect(APIError.message(for: server(422, "user_already_exists", nil))
+               .contains("already exists"), "user_already_exists suggests signing in instead")
+        expect(APIError.message(for: server(429, "over_email_send_rate_limit", nil))
+               .contains("Too many attempts"), "Rate-limited auth errors get a friendly message")
+        expect(APIError.message(for: server(400, "validation_failed", "Password is too short"))
+               == "Password is too short", "Server message is surfaced when no code matches")
+        expect(APIError.message(for: server(500, nil, nil)).contains("500"),
+               "Empty server errors fall back to the status text")
+
+        // MARK: Validation helpers
+
+        expect(AuthService.isValidEmail("  a@b.co ") && AuthService.isValidEmail("a+b@sub.domain.org"),
+               "Valid emails pass")
+        expect(!AuthService.isValidEmail("nope") && !AuthService.isValidEmail("a@b")
+               && !AuthService.isValidEmail("a b@c.co") && !AuthService.isValidEmail("a@@b.co"),
+               "Malformed emails fail")
+        expect(AuthService.passwordProblem("abcdef") == nil, "Six-character passwords are allowed")
+        expect(AuthService.passwordProblem("abc") != nil, "Short passwords are rejected")
+        expect(AuthService.passwordProblem("abcdef", confirm: "abcdeg") == "Passwords don't match.",
+               "Mismatched confirmation is reported")
+
+        // MARK: SupabaseService request building
+
+        do {
+            _ = try SupabaseService.request("/rest/v1/restaurants")
+            expect(false, "Unconfigured Supabase throws missingKey")
+        } catch let error as APIError {
+            expect(error == .missingKey, "Unconfigured Supabase throws missingKey")
+        } catch {
+            expect(false, "Unconfigured Supabase throws missingKey")
+        }
+        expect(!SupabaseService.isConfigured, "Supabase reports unconfigured without Secrets.plist")
+
+        // MARK: Ghost reports
+
+        let draft = GhostReportDraft(route: "  14R ", stopId: "15728", stopName: "Mission St & 24th St",
+                                     waitMinutes: 15, note: "   ")
+        let draftData = SupabaseService.jsonBody(draft)!
+        let draftObject = try! JSONSerialization.jsonObject(with: draftData) as! [String: Any]
+        expect(draftObject["route"] as? String == "14R", "Ghost report route is trimmed")
+        expect(draftObject["wait_minutes"] as? Int == 15
+               && draftObject["stop_id"] as? String == "15728"
+               && draftObject["stop_name"] as? String == "Mission St & 24th St"
+               && draftObject["agency"] as? String == "SF",
+               "Ghost report encodes snake_case keys")
+        expect(!(draftObject.keys.contains("note")), "Blank note is omitted from the draft")
+        let notedDraft = GhostReportDraft(route: "22", stopId: nil, stopName: nil,
+                                        waitMinutes: 200, note: "  " + String(repeating: "x", count: 300))
+        let noted = try! JSONSerialization.jsonObject(with: SupabaseService.jsonBody(notedDraft)!) as! [String: Any]
+        expect((noted["note"] as? String)?.count == 280 && noted["wait_minutes"] as? Int == 120,
+               "Notes are trimmed to 280 chars and waits clamped to 120")
+        let zeroWait = GhostReportDraft(route: "22", stopId: nil, stopName: nil, waitMinutes: 0, note: nil)
+        let zeroObject = try! JSONSerialization.jsonObject(with: SupabaseService.jsonBody(zeroWait)!) as! [String: Any]
+        expect(zeroObject["wait_minutes"] as? Int == 1, "Wait minutes clamp to at least 1")
+
+        // MARK: RestaurantDBService mapping
+
+        let row = RestaurantDBService.Row(
+            id: "node/123", name: "Taqueria Test", cuisine: "mexican;tacos",
+            lat: 37.75, lng: -122.41, housenumber: "2640", street: "Mission St",
+            city: "San Francisco", phone: "415-555-0100",
+            website: "example.com", opening_hours: "Mo-Su 09:00-22:00")
+        let mapped = RestaurantDBService.restaurant(from: row)!
+        expect(mapped.id == "node/123" && mapped.category == "Mexican",
+               "DB row keeps OSM id and prettifies the first cuisine token")
+        expect(mapped.address == "2640 Mission St, San Francisco",
+               "DB row joins housenumber, street and city")
+        expect(mapped.website?.absoluteString == "https://example.com",
+               "DB row prefixes https:// to schemeless websites")
+        expect(mapped.openingHours == "Mo-Su 09:00-22:00", "DB row keeps opening hours")
+        let sparse = RestaurantDBService.Row(
+            id: "node/9", name: "Cafe", cuisine: "ice_cream", lat: 1, lng: 2,
+            housenumber: nil, street: nil, city: nil, phone: "  ",
+            website: "not a url!!", opening_hours: nil)
+        let sparseMapped = RestaurantDBService.restaurant(from: sparse)!
+        expect(sparseMapped.category == "Ice cream" && sparseMapped.address == nil
+               && sparseMapped.phone == nil && sparseMapped.website == nil,
+               "Sparse DB rows map cleanly: underscores prettified, empties become nil")
+        let nameless = RestaurantDBService.Row(
+            id: "node/1", name: "  ", cuisine: nil, lat: 1, lng: 2, housenumber: nil,
+            street: nil, city: nil, phone: nil, website: nil, opening_hours: nil)
+        expect(RestaurantDBService.restaurant(from: nameless) == nil,
+               "Rows without a usable name are dropped")
+
+        // MARK: RestaurantDBService query building
+
+        func values(_ items: [URLQueryItem], _ name: String) -> [String] {
+            items.filter { $0.name == name }.compactMap { $0.value }
+        }
+        let box = RestaurantDBService.queryItems(latitude: 37.7599, longitude: -122.4148,
+                                                 query: nil, cuisine: nil, city: nil)
+        expect(values(box, "lat").count == 2 && values(box, "lng").count == 2,
+               "Nearby fetch uses a lat/lng bounding box")
+        let latGte = values(box, "lat").first { $0.hasPrefix("gte.") }!
+        expect(abs(Double(latGte.dropFirst(4))! - (37.7599 - 3.0 / 111.0)) < 0.0001,
+               "Bounding box spans about ±3 km")
+        let cityQuery = RestaurantDBService.queryItems(latitude: 37.7599, longitude: -122.4148,
+                                                       query: nil, cuisine: nil, city: "San Francisco")
+        expect(values(cityQuery, "city") == ["ilike.San Francisco"] && values(cityQuery, "lat").isEmpty,
+               "City filter replaces the bounding box")
+        let filtered = RestaurantDBService.queryItems(latitude: 37.7599, longitude: -122.4148,
+                                                      query: "Taco (Bell)", cuisine: "mexican", city: nil)
+        expect(values(filtered, "cuisine") == ["ilike.*mexican*"], "Cuisine filter wraps the value in wildcards")
+        expect(values(filtered, "name") == ["ilike.*Taco Bell*"], "Query filter strips special characters")
+        let wideSearch = values(filtered, "lat").first { $0.hasPrefix("gte.") }!
+        expect(abs(Double(wideSearch.dropFirst(4))! - (37.7599 - 15.0 / 111.0)) < 0.0001,
+               "Name search widens the box to ±15 km")
+        expect(values(filtered, "limit") == ["300"], "Restaurant fetch is capped at 300 rows")
+
         if CommandLine.arguments.contains("--live-bart") {
             let result = await withCheckedContinuation { continuation in
                 BartService.fetch(latitude: 37.7524, longitude: -122.4182) {
