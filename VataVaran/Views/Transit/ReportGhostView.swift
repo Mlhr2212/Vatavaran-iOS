@@ -148,6 +148,7 @@ struct ReportGhostView: View {
         errorMessage = nil
         isSending = true
         let draft = GhostReportDraft(
+            agency: stop?.agency ?? "SF",
             route: route,
             stopId: stop?.id,
             stopName: stop?.name,

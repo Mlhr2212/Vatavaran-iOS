@@ -33,7 +33,8 @@ nonisolated struct GhostReportDraft: Encodable {
     var waitMinutes: Int
     var note: String?
 
-    init(route: String, stopId: String?, stopName: String?, waitMinutes: Int, note: String?) {
+    init(agency: String = "SF", route: String, stopId: String?, stopName: String?, waitMinutes: Int, note: String?) {
+        self.agency = agency
         self.route = route.trimmingCharacters(in: .whitespacesAndNewlines)
         self.stopId = stopId
         self.stopName = stopName

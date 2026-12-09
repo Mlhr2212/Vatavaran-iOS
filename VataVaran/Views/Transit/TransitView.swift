@@ -8,6 +8,33 @@ struct TransitView: View {
     @Binding var place: Place
     @Binding var session: AuthSession?
 
+    /// Which agency's arrivals to show. BART isn't a 511 agency here — it gets
+    /// its own section, so "BART" means "only the BART section".
+    private enum Filter: String, CaseIterable {
+        case all = "All", muni, caltrain, goldenGate, bart = "BART"
+
+        var agency: TransitAgency? {
+            switch self {
+            case .muni: return .muni
+            case .caltrain: return .caltrain
+            case .goldenGate: return .goldenGate
+            default: return nil
+            }
+        }
+
+        var title: String {
+            switch self {
+            case .all: return "All"
+            case .muni: return "Muni"
+            case .caltrain: return "Caltrain"
+            case .goldenGate: return "Golden Gate"
+            case .bart: return "BART"
+            }
+        }
+    }
+
+    @State private var filter: Filter = .all
+
     @State private var arrivals: LoadState<[TransitArrival]> = .loading
     @State private var loadedPlace: Place?
     @State private var loadedAt: Date = .distantPast
@@ -22,8 +49,11 @@ struct TransitView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     header
-                    content
-                    BartSection(place: place, refreshID: refreshID)
+                    filterChips
+                    if filter != .bart { content }
+                    if filter == .all || filter == .bart {
+                        BartSection(place: place, refreshID: refreshID)
+                    }
                     sourceNote
                 }
                 .padding(.horizontal, 20)
@@ -84,6 +114,26 @@ struct TransitView: View {
         }
     }
 
+    /// Agency filter chips: All, Muni, Caltrain, Golden Gate, BART.
+    private var filterChips: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(Filter.allCases, id: \.self) { option in
+                    let selected = filter == option
+                    Button { filter = option; reload() } label: {
+                        Text(option.title)
+                            .font(AppFont.caption.weight(.semibold))
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 7)
+                            .foregroundStyle(selected ? Color.white : Theme.ink)
+                            .background(selected ? Theme.ink : Theme.surface, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+    }
+
     // MARK: Content
 
     @ViewBuilder
@@ -116,7 +166,7 @@ struct TransitView: View {
             }
             VStack(spacing: 0) {
                 ForEach(Array(items.enumerated()), id: \.element.id) { index, arrival in
-                    if let stop = MuniStops.all.first(where: { $0.id == arrival.stopCode }) {
+                    if let stop = MuniStops.all.first(where: { $0.id == arrival.stopCode && $0.agency == arrival.agency }) {
                         NavigationLink {
                             StopDetailView(stop: stop, session: $session)
                         } label: {
@@ -154,8 +204,8 @@ struct TransitView: View {
                 .font(AppFont.rowTitle)
                 .foregroundStyle(Theme.ink)
             Text(hasNearbyStop
-                 ? "No Muni arrivals are predicted near \(place.name) at the moment. Tap Refresh to check again."
-                 : "Muni arrivals cover selected San Francisco stops only. BART departures appear separately when a station is within 4 km.")
+                 ? "No arrivals are predicted near \(place.name) at the moment. Tap Refresh to check again."
+                 : "Arrivals cover every SF Muni stop plus Caltrain and Golden Gate Transit stops in San Francisco. BART departures appear separately when a station is within 4 km.")
                 .font(AppFont.secondary)
                 .foregroundStyle(Theme.muted)
         }
@@ -164,7 +214,7 @@ struct TransitView: View {
     }
 
     private var sourceNote: some View {
-        Text("Coverage: selected SF Muni stops via 511 and BART stations within 4 km. Other Bay Area bus agencies are not included. Ghost detection is experimental and not for journey planning.")
+        Text("Live arrivals for every SF Muni stop plus Caltrain and Golden Gate Transit stops in San Francisco, and BART stations across the Bay Area. Other Bay Area bus agencies aren't included. Ghost detection is experimental and not for journey planning.")
             .font(AppFont.tiny)
             .foregroundStyle(Theme.muted)
             .padding(.top, 4)
@@ -210,7 +260,8 @@ struct TransitView: View {
         }
         loadedPlace = requested
 
-        StopMonitoringService.fetch(latitude: requested.latitude, longitude: requested.longitude) { result in
+        StopMonitoringService.fetch(latitude: requested.latitude, longitude: requested.longitude,
+                                    filter: filter.agency) { result in
             guard requested == place, id == requestID else { return }   // the place changed mid-request; ignore
             switch result {
             case .success(let items):

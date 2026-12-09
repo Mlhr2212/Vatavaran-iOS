@@ -34,6 +34,9 @@ struct TransitArrivalRow: View {
                     .font(AppFont.secondary)
                     .foregroundStyle(Theme.muted)
                     .lineLimit(1)
+                Text(TransitAgency(rawValue: arrival.agency)?.displayName ?? arrival.agency)
+                    .font(AppFont.tiny)
+                    .foregroundStyle(Theme.muted)
                 statusLine
             }
 

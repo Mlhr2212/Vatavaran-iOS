@@ -1,11 +1,12 @@
 // Services/StopMonitoringService.swift
-// Live SF Muni arrivals with ghost-bus detection, from 511's SIRI StopMonitoring API.
+// Live arrivals with ghost-bus detection, from 511's SIRI StopMonitoring API.
+// Covers every SF Muni stop plus Caltrain and Golden Gate Transit stops in SF.
 //
-// Endpoint:  https://api.511.org/transit/stopmonitoring?api_key=KEY&agency=SF&stopCode=CODE&format=json
+// Endpoint:  https://api.511.org/transit/stopmonitoring?api_key=KEY&agency=AGENCY&stopCode=CODE&format=json
 // Key:       Secrets.api511Key (free token from https://511.org/open-data/token).
 //            Missing key -> APIError.missingKey, shown as a friendly message.
 // Limits:    the free token allows roughly 60 requests/hour, so results are cached
-//            in memory for 45s and we query at most 4 nearby stops per refresh.
+//            in memory for 45s and we query at most 5 nearby stops per refresh.
 // Quirks:    511 responses start with a UTF-8 BOM that breaks JSON parsing (stripped
 //            below), and StopMonitoringDelivery can be a single object or an array.
 //
@@ -17,28 +18,105 @@ import Foundation
 
 enum StopMonitoringService {
     private static let base = "https://api.511.org/transit/stopmonitoring"
-    private static let agency = "SF"                 // 511 operator code for SF Muni
     private static let ghostWindow: TimeInterval = 5 * 60
     private static let delayThreshold: TimeInterval = 180   // 3 min late counts as "delayed"
-    private static let maxStops = 4
     private static let maxArrivals = 10
-    private static let searchRadius: Double = 1200   // meters; wide enough to catch busy stops
     private static let cacheTTL: TimeInterval = 45
 
     // MARK: Public
 
-    /// Fetches nearby Muni arrivals for a point. An empty result means "no stops
-    /// nearby" (we only cover SF Muni for now), which the screen shows as an empty state.
+    /// Which stops to query for a point. With no agency filter we keep the mix
+    /// useful: up to 3 nearest Muni stops plus the nearest Caltrain and Golden
+    /// Gate stop when one is in range (≤5 requests total). A specific agency
+    /// widens the search to 2.5× its radius and takes the 4 nearest of its stops.
+    static func stopsToQuery(
+        latitude: Double,
+        longitude: Double,
+        filter: TransitAgency?,
+        stops: [MuniStop] = MuniStops.all
+    ) -> [MuniStop] {
+        if let filter {
+            if filter == .muni {
+                return pickMuni(latitude: latitude, longitude: longitude,
+                                radius: filter.searchRadius * 2.5, limit: 4, stops: stops)
+            }
+            return Array(
+                MuniStops.within(latitude: latitude, longitude: longitude,
+                                 radiusMeters: filter.searchRadius * 2.5,
+                                 stops: stops, agency: filter)
+                    .prefix(4)
+            )
+        }
+        var picked: [MuniStop] = []
+        picked += pickMuni(latitude: latitude, longitude: longitude,
+                           radius: TransitAgency.muni.searchRadius, limit: 3, stops: stops)
+        picked += MuniStops.within(latitude: latitude, longitude: longitude,
+                                   radiusMeters: TransitAgency.caltrain.searchRadius,
+                                   stops: stops, agency: .caltrain).prefix(1)
+        picked += MuniStops.within(latitude: latitude, longitude: longitude,
+                                   radiusMeters: TransitAgency.goldenGate.searchRadius,
+                                   stops: stops, agency: .goldenGate).prefix(1)
+        return picked
+    }
+
+    /// Muni stops near a point, biased for route diversity: the nearest
+    /// well-known busy stop (MuniStops.busy, within 1200 m and present in
+    /// `stops`) anchors the list, then the nearest stops fill the rest while
+    /// preferring stops on different primary streets (the part of the name
+    /// before "&"). Without that, three stops on the same street — e.g. all
+    /// route 12 on Folsom — would crowd out every other line.
+    private static func pickMuni(
+        latitude: Double,
+        longitude: Double,
+        radius: Double,
+        limit: Int,
+        stops: [MuniStop]
+    ) -> [MuniStop] {
+        var picked: [MuniStop] = []
+
+        if let busy = MuniStops.within(latitude: latitude, longitude: longitude,
+                                       radiusMeters: 1200, stops: MuniStops.busy, agency: .muni)
+            .compactMap({ b in stops.first { $0.id == b.id && $0.agency == b.agency } })
+            .first {
+            picked.append(busy)
+        }
+
+        let nearby = MuniStops.within(latitude: latitude, longitude: longitude,
+                                      radiusMeters: radius, stops: stops, agency: .muni)
+        var streets = Set(picked.map { primaryStreet($0) })
+        for stop in nearby where picked.count < limit {
+            guard !picked.contains(stop), !streets.contains(primaryStreet(stop)) else { continue }
+            picked.append(stop)
+            streets.insert(primaryStreet(stop))
+        }
+        // Still short? Fill with the nearest remaining stops, streets be damned.
+        for stop in nearby where picked.count < limit {
+            guard !picked.contains(stop) else { continue }
+            picked.append(stop)
+        }
+        return picked
+    }
+
+    /// The street a stop sits on: the part of its name before " & ".
+    private static func primaryStreet(_ stop: MuniStop) -> String {
+        (stop.name.components(separatedBy: "&").first ?? stop.name)
+            .trimmingCharacters(in: .whitespaces)
+            .lowercased()
+    }
+
+    /// Fetches nearby arrivals for a point. An empty result means "no stops
+    /// nearby", which the screen shows as an empty state without needing a key.
     static func fetch(
         latitude: Double,
         longitude: Double,
+        filter: TransitAgency? = nil,
         completion: @escaping @MainActor (Result<[TransitArrival], Error>) -> Void
     ) {
-        if let cached = cached(latitude, longitude) {
+        if let cached = cached(latitude, longitude, filter) {
             completion(.success(cached))
             return
         }
-        let stops = Array(MuniStops.within(latitude: latitude, longitude: longitude, radiusMeters: searchRadius).prefix(maxStops))
+        let stops = stopsToQuery(latitude: latitude, longitude: longitude, filter: filter)
         guard !stops.isEmpty else {
             completion(.success([]))
             return
@@ -70,7 +148,7 @@ enum StopMonitoringService {
                     completion(.failure(error))
                 } else {
                     let finished = finalize(collected)
-                    store(finished, latitude, longitude)
+                    store(finished, latitude, longitude, filter)
                     completion(.success(finished))
                 }
             }
@@ -81,7 +159,7 @@ enum StopMonitoringService {
         stop: MuniStop,
         completion: @escaping @MainActor (Result<[TransitArrival], Error>) -> Void
     ) {
-        if let entry = stopCache[stop.id], Date().timeIntervalSince(entry.at) < cacheTTL {
+        if let entry = stopCache["\(stop.agency)-\(stop.id)"], Date().timeIntervalSince(entry.at) < cacheTTL {
             completion(.success(entry.arrivals))
             return
         }
@@ -105,14 +183,14 @@ enum StopMonitoringService {
         stop: MuniStop,
         completion: @escaping @MainActor (Result<[TransitArrival], Error>) -> Void
     ) {
-        if let entry = stopCache[stop.id], Date().timeIntervalSince(entry.at) < cacheTTL {
+        if let entry = stopCache["\(stop.agency)-\(stop.id)"], Date().timeIntervalSince(entry.at) < cacheTTL {
             completion(.success(entry.arrivals))
             return
         }
         var components = URLComponents(string: base)
         components?.queryItems = [
             URLQueryItem(name: "api_key", value: key),
-            URLQueryItem(name: "agency", value: agency),
+            URLQueryItem(name: "agency", value: stop.agency),
             URLQueryItem(name: "stopCode", value: stop.id),
             URLQueryItem(name: "format", value: "json")
         ]
@@ -128,7 +206,7 @@ enum StopMonitoringService {
             case .success(let data):
                 do {
                     let board = try decodeArrivals(data, stop: stop)
-                    stopCache[stop.id] = CacheEntry(arrivals: board, at: Date())
+                    stopCache["\(stop.agency)-\(stop.id)"] = CacheEntry(arrivals: board, at: Date())
                     completion(.success(board))
                 } catch {
                     completion(.failure(APIError.decoding))
@@ -179,12 +257,13 @@ enum StopMonitoringService {
 
             result.append(
                 TransitArrival(
-                    id: "\(agency)-\(line)-\(stop.id)-\(idStamp)-\(index)",
+                    id: "\(stop.agency)-\(line)-\(stop.id)-\(idStamp)-\(index)",
                     routeShortName: line,
                     routeLongName: journey.publishedLineName ?? line,
                     destination: journey.destinationName ?? "—",
                     stopName: call.stopPointName ?? stop.name,
                     stopCode: stop.id,
+                    agency: stop.agency,
                     scheduledMinutes: scheduledMinutes,
                     predictedMinutes: predictedMinutes,
                     ghostStatus: status,
@@ -206,7 +285,7 @@ enum StopMonitoringService {
     private static func finalize(_ arrivals: [TransitArrival]) -> [TransitArrival] {
         var seen = Set<String>()
         let deduped = arrivals.filter { arrival in
-            let key = "\(arrival.routeShortName)-\(arrival.predictedMinutes ?? -1)"
+            let key = "\(arrival.agency)-\(arrival.routeShortName)-\(arrival.predictedMinutes ?? -1)"
             return seen.insert(key).inserted
         }
         return deduped
@@ -242,16 +321,16 @@ enum StopMonitoringService {
     private static var cache: [String: CacheEntry] = [:]
     private static var stopCache: [String: CacheEntry] = [:]
 
-    private static func cacheKey(_ lat: Double, _ lng: Double) -> String {
-        String(format: "%.3f,%.3f", lat, lng)
+    private static func cacheKey(_ lat: Double, _ lng: Double, _ filter: TransitAgency?) -> String {
+        String(format: "%.3f,%.3f,%@", lat, lng, filter?.rawValue ?? "all")
     }
-    private static func cached(_ lat: Double, _ lng: Double) -> [TransitArrival]? {
-        guard let entry = cache[cacheKey(lat, lng)],
+    private static func cached(_ lat: Double, _ lng: Double, _ filter: TransitAgency?) -> [TransitArrival]? {
+        guard let entry = cache[cacheKey(lat, lng, filter)],
               Date().timeIntervalSince(entry.at) < cacheTTL else { return nil }
         return entry.arrivals
     }
-    private static func store(_ arrivals: [TransitArrival], _ lat: Double, _ lng: Double) {
-        cache[cacheKey(lat, lng)] = CacheEntry(arrivals: arrivals, at: Date())
+    private static func store(_ arrivals: [TransitArrival], _ lat: Double, _ lng: Double, _ filter: TransitAgency?) {
+        cache[cacheKey(lat, lng, filter)] = CacheEntry(arrivals: arrivals, at: Date())
     }
 }
 

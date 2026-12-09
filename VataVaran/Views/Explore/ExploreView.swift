@@ -142,10 +142,13 @@ struct ExploreView: View {
                        hexColor: "C74D29", systemImage: "fork.knife", clusterID: "restaurant")
             }
         case .transit:
-            let muni = MuniStops.within(latitude: place.latitude, longitude: place.longitude, radiusMeters: 1500).map {
-                MapPin(id: "muni-\($0.id)", latitude: $0.latitude, longitude: $0.longitude,
-                       title: $0.name, subtitle: "Muni stop",
-                       hexColor: "133C50", systemImage: "bus", clusterID: "muni")
+            let muni = MuniStops.within(latitude: place.latitude, longitude: place.longitude, radiusMeters: 1500)
+                .prefix(60)   // thousands of stops in SF now — cap the pin count
+                .map {
+                MapPin(id: "\($0.agency)-\($0.id)", latitude: $0.latitude, longitude: $0.longitude,
+                       title: $0.name,
+                       subtitle: "\(TransitAgency(rawValue: $0.agency)?.displayName ?? $0.agency) stop",
+                       hexColor: "133C50", systemImage: "bus", clusterID: "transit")
             }
             let bart = nearbyBartStations().map {
                 MapPin(id: "bart-\($0.abbr)", latitude: $0.latitude, longitude: $0.longitude,

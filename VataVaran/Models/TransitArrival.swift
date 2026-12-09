@@ -42,6 +42,7 @@ struct TransitArrival: Identifiable, Equatable {
     let destination: String         // e.g. "Mission & Daly City"
     let stopName: String
     let stopCode: String
+    var agency: String = "SF"     // 511 operator code the arrival came from
     let scheduledMinutes: Int       // minutes until the timetable says it should arrive
     let predictedMinutes: Int?      // minutes until the live prediction, nil for a ghost
     let ghostStatus: GhostStatus
@@ -63,6 +64,7 @@ struct TransitArrival: Identifiable, Equatable {
             destination: destination,
             stopName: stopName,
             stopCode: stopCode,
+            agency: agency,
             scheduledMinutes: scheduledMinutes,
             predictedMinutes: predictedMinutes,
             ghostStatus: ghostStatus,

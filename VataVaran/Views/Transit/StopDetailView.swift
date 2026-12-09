@@ -17,7 +17,7 @@ struct StopDetailView: View {
                 Text(stop.name)
                     .font(AppFont.sectionTitle)
                     .foregroundStyle(Theme.ink)
-                Text("SF Muni · Stop \(stop.id)")
+                Text("\(TransitAgency(rawValue: stop.agency)?.displayName ?? stop.agency) · Stop \(stop.id)")
                     .font(AppFont.secondary)
                     .foregroundStyle(Theme.muted)
                 Map(initialPosition: .region(MKCoordinateRegion(
