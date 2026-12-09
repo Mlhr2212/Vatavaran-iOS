@@ -317,6 +317,111 @@ struct RegressionTests {
                "Name search widens the box to ±15 km")
         expect(values(filtered, "limit") == ["300"], "Restaurant fetch is capped at 300 rows")
 
+        // MARK: Multi-agency transit
+
+        let stopsJSON = """
+        [{"id":"s1","name":"Stop One","lat":37.7,"lng":-122.4,"agency":"SF"},
+         {"id":"c1","name":"Cal One","lat":37.8,"lng":-122.4,"agency":"CT"}]
+        """.data(using: .utf8)!
+        let decodedStops = try! MuniStops.decode(stopsJSON)
+        expect(decodedStops.count == 2 && decodedStops[1].agency == "CT"
+               && decodedStops[0].latitude == 37.7, "MuniStops.decode reads the bundled stop resource")
+
+        func mkStop(_ id: String, _ agency: String, _ lat: Double, _ lng: Double) -> MuniStop {
+            MuniStop(id: id, name: id, latitude: lat, longitude: lng, agency: agency)
+        }
+        // Around 37.76, -122.41: five Muni stops, one Caltrain, one Golden Gate.
+        let mixedStops = [
+            mkStop("m1", "SF", 37.7601, -122.4101), mkStop("m2", "SF", 37.7602, -122.4102),
+            mkStop("m3", "SF", 37.7603, -122.4103), mkStop("m4", "SF", 37.7604, -122.4104),
+            mkStop("m5", "SF", 37.7605, -122.4105),
+            mkStop("ct1", "CT", 37.761, -122.411), mkStop("gg1", "GG", 37.762, -122.412)
+        ]
+        let allPicked = StopMonitoringService.stopsToQuery(latitude: 37.76, longitude: -122.41,
+                                                          filter: nil, stops: mixedStops)
+        expect(allPicked.filter { $0.agency == "SF" }.count == 3
+               && allPicked.filter { $0.agency == "CT" }.count == 1
+               && allPicked.filter { $0.agency == "GG" }.count == 1,
+               "All filter picks ≤3 Muni + ≤1 Caltrain + ≤1 Golden Gate")
+        let muniOnly = StopMonitoringService.stopsToQuery(latitude: 37.76, longitude: -122.41,
+                                                         filter: .muni, stops: mixedStops)
+        expect(muniOnly.count == 4 && muniOnly.allSatisfy { $0.agency == "SF" },
+               "Agency filter takes the 4 nearest stops of that agency")
+        let ctOnly = StopMonitoringService.stopsToQuery(latitude: 37.76, longitude: -122.41,
+                                                        filter: .caltrain, stops: mixedStops)
+        expect(ctOnly.count == 1 && ctOnly.first?.id == "ct1", "Caltrain filter keeps Caltrain stops")
+        expect(StopMonitoringService.stopsToQuery(latitude: 0, longitude: 0, filter: nil,
+                                                  stops: mixedStops).isEmpty,
+               "Outside SF coverage no stops are queried")
+
+        // Route diversity: three Folsom stops nearer than a busy Mission stop
+        // should still leave room for other streets.
+        let sameStreet = [
+            mkStop("f1", "SF", 37.7600, -122.4100), mkStop("f2", "SF", 37.7601, -122.4101),
+            mkStop("f3", "SF", 37.7602, -122.4102),
+            mkStop("15732", "SF", 37.7630, -122.4130),   // busy stop, in MuniStops.busy
+            mkStop("v1", "SF", 37.7615, -122.4115)
+        ]
+        var named = sameStreet
+        named[3] = MuniStop(id: "15732", name: "Mission St & 16th St",
+                            latitude: 37.7630, longitude: -122.4130, agency: "SF")
+        named[0] = MuniStop(id: "f1", name: "Folsom St & 20th St", latitude: 37.7600, longitude: -122.4100, agency: "SF")
+        named[1] = MuniStop(id: "f2", name: "Folsom St & 21st St", latitude: 37.7601, longitude: -122.4101, agency: "SF")
+        named[2] = MuniStop(id: "f3", name: "Folsom St & 22nd St", latitude: 37.7602, longitude: -122.4102, agency: "SF")
+        named[4] = MuniStop(id: "v1", name: "Valencia St & 16th St", latitude: 37.7615, longitude: -122.4115, agency: "SF")
+        let diverse = StopMonitoringService.stopsToQuery(latitude: 37.76, longitude: -122.41,
+                                                         filter: nil, stops: named)
+        let diverseMuni = diverse.filter { $0.agency == "SF" }
+        let diverseStreets = Set(diverseMuni.map { $0.name.components(separatedBy: "&").first! })
+        expect(diverseMuni.contains { $0.id == "15732" },
+               "Busy stop anchors the board even when farther away")
+        expect(diverseMuni.count <= 3 && diverseStreets.count == diverseMuni.count,
+               "Muni picks prefer different primary streets when alternatives exist")
+
+        let ctStop = mkStop("70012", "CT", 37.77635, -122.39494)
+        let ctDecoded = try! StopMonitoringService.decodeArrivals(fixture([visit("L1")]), stop: ctStop, now: now)
+        expect(ctDecoded.first?.agency == "CT", "Decoded arrivals carry the stop's agency")
+        expect(ctDecoded.first?.id.hasPrefix("CT-") == true, "Arrival ids are namespaced by agency")
+
+        // MARK: 511 service alerts
+
+        let alertsJSON = """
+        {"Header":{"GtfsRealtimeVersion":"1.0","Timestamp":0},"Entities":[
+         {"Id":"a1","Alert":{"ActivePeriods":[{"Start":100,"End":200}],
+           "HeaderText":{"Translations":[{"Text":"Título","Language":"es"},{"Text":"English title","Language":"en"}]},
+           "DescriptionText":{"Translations":[{"Text":"  spaced   out\\nmessage  ","Language":"en"}]},
+           "SeverityLevel":"WARNING","Effect":"SIGNIFICANT_DELAYS"}},
+         {"Id":"a2","Alert":{"ActivePeriods":[{"Start":50,"End":90}]}},
+         {"Id":"a3","Alert":{"ActivePeriods":[{"Start":300,"End":400}]}},
+         {"Id":"a4","Alert":{"HeaderText":{"Translations":[{"Text":"No period","Language":"en"}]},
+           "SeverityLevel":"SEVERE"}},
+         {"Id":"a5","Alert":{"Effect":"NO_SERVICE","HeaderText":{"Translations":[{"Text":"Shut down","Language":"en"}]}}},
+         {"Id":"a1","Alert":{"HeaderText":{"Translations":[{"Text":"dup","Language":"en"}]}}}
+        ]}
+        """
+        let alertNow = Date(timeIntervalSince1970: 150)
+        let alerts = try! TransitAlertService.decodeAlerts(alertsJSON.data(using: .utf8)!,
+                                                          agency: "CT", now: alertNow)
+        expect(alerts.count == 3, "Alert decoding keeps active and period-less alerts")
+        expect(alerts.first?.title == "English title", "Alert picks the English translation")
+        expect(alerts.first?.message == "spaced out message", "Alert message whitespace is collapsed")
+        expect(alerts.first?.source == "Caltrain", "Alert source names the agency")
+        expect(!alerts[0].isSevere && alerts[1].isSevere && alerts[2].isSevere,
+               "Severity: SEVERE and NO_SERVICE count as severe, warnings don't")
+        let bomAlerts = try! TransitAlertService.decodeAlerts(
+            Data([0xEF, 0xBB, 0xBF]) + alertsJSON.data(using: .utf8)!, agency: "SF", now: alertNow)
+        expect(bomAlerts.count == 3 && bomAlerts.first?.source == "Muni",
+               "Alert decoding strips the BOM and labels Muni")
+
+        // MARK: Restaurant county filter
+
+        let countyQuery = RestaurantDBService.queryItems(latitude: 37.7599, longitude: -122.4148,
+                                                         query: nil, cuisine: nil, city: nil,
+                                                         county: "San Francisco")
+        expect(values(countyQuery, "county") == ["eq.San Francisco"] && values(countyQuery, "lat").isEmpty
+               && values(countyQuery, "city").isEmpty,
+               "County filter replaces city and the bounding box")
+
         if CommandLine.arguments.contains("--live-bart") {
             let result = await withCheckedContinuation { continuation in
                 BartService.fetch(latitude: 37.7524, longitude: -122.4182) {

@@ -15,12 +15,15 @@ xcrun swiftc -target "$(uname -m)-apple-macos26.0" -default-isolation MainActor 
     VataVaran/Models/Restaurant.swift \
     VataVaran/Models/AuthSession.swift \
     VataVaran/Models/GhostReport.swift \
+    VataVaran/Models/TransitAgency.swift \
+    VataVaran/Models/TransitAlert.swift \
     VataVaran/Services/HTTP.swift \
     VataVaran/Services/Secrets.swift \
     VataVaran/Services/SupabaseService.swift \
     VataVaran/Services/AuthService.swift \
     VataVaran/Services/GhostReportService.swift \
     VataVaran/Services/RestaurantDBService.swift \
+    VataVaran/Services/TransitAlertService.swift \
     VataVaran/Services/StopMonitoringService.swift \
     VataVaran/Services/BartService.swift \
     VataVaran/Services/PlaceSearchService.swift \
