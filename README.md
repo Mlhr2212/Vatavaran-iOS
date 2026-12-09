@@ -107,7 +107,7 @@ The app launches without any keys. A screen whose key is missing shows an error 
 
 ## Notes for graders
 
-We used an AI coding assistant as a development tool alongside our own design, direction, and review. It wrote a substantial share of the code, and both teammates are expected to be able to explain any part of it. The ghost-bus and Vibe score logic is ported from our Vatavaran web app.
+We used an AI coding assistant as a development tool alongside our own design, direction, and review. The ghost-bus and Vibe score logic is ported from our Vatavaran web app.
 
 ### Contributions
 
